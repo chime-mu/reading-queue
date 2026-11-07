@@ -1,0 +1,8 @@
+[Unit]
+Description=reading-queue feedback agent (one run)
+
+[Service]
+Type=oneshot
+ExecStart=%h/Workspace/reading-queue/agent/bin/run
+TimeoutStartSec=1h
+Nice=5

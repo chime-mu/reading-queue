@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Feedback agent orchestrator. Hourly, unattended: when a feedback thread waits for the
+# agent, run a sandboxed Claude session in a worktree, gate on the tests, fast-forward
+# main, rebuild the container, and post the replies into the threads. See agent/README.md.
+#
+#   run            handle the open threads (exits at once when there are none)
+#   run --dry-run  list the open threads and exit
+set -euo pipefail
+SRC="$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
+AGENT="$SRC/.data/agent"
+export READING_APP_DIR="$SRC/.data/state"
+WORK="$AGENT/work"
+BRANCH=agent/feedback
+CLAUDE_TIMEOUT="${CLAUDE_TIMEOUT:-40m}"
+CLAUDE_MAX_TURNS="${CLAUDE_MAX_TURNS:-200}"
+export PATH="$HOME/.bun/bin:$HOME/.local/bin:$PATH"
+mkdir -p "$AGENT/log"
+log() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*"; }
+
+exec 9>"$AGENT/run.lock"
+flock -n 9 || { echo "another run is active; exiting"; exit 0; }
+[[ -d "$AGENT/home/.claude" ]] || "$SRC/agent/bin/setup"
+
+OPEN="$(bun "$SRC/agent/threads.ts" open)"
+COUNT="$(jq length <<<"$OPEN")"
+if [[ "${1:-}" == --dry-run ]]; then
+  echo "open threads: $COUNT"; jq -r '.[] | "  \(.id)  [\(.from)] \(.title)"' <<<"$OPEN"; exit 0
+fi
+[[ "$COUNT" -gt 0 ]] || exit 0   # nothing to do, and no log for it
+
+RUN_LOG="$AGENT/log/run-$(date +%Y%m%d-%H%M%S).log"
+exec > >(tee -a "$RUN_LOG") 2>&1
+log "threads: $(jq -r '[.[].id] | join(" ")' <<<"$OPEN")"
+BASE="$(git -C "$SRC" rev-parse HEAD)"
+
+# --- a clean worktree on the agent branch, at main's HEAD ---
+git -C "$SRC" worktree prune
+if [[ ! -e "$WORK/.git" ]]; then
+  git -C "$SRC" worktree add --quiet -B "$BRANCH" "$WORK" "$BASE"
+else
+  git -C "$WORK" checkout --quiet -B "$BRANCH" "$BASE"
+  git -C "$WORK" reset --quiet --hard "$BASE"
+  git -C "$WORK" clean -fdq -e node_modules
+fi
+( cd "$WORK" && bun install --frozen-lockfile --silent )
+rm -f "$WORK/RESULT.json"
+bun "$SRC/agent/threads.ts" render > "$WORK/THREADS.md"
+jq '[.[].id]' <<<"$OPEN" > "$AGENT/open-ids.json"
+
+# --- the session: curated HOME, no state folder, no docker, no push ---
+log "claude session (timeout $CLAUDE_TIMEOUT, max $CLAUDE_MAX_TURNS turns)"
+( cd "$WORK" && env -i \
+    HOME="$AGENT/home" USER="$USER" LANG="${LANG:-C.UTF-8}" TERM=dumb \
+    PATH="$HOME/.bun/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" \
+    timeout "$CLAUDE_TIMEOUT" claude -p --dangerously-skip-permissions --output-format json \
+      --max-turns "$CLAUDE_MAX_TURNS" -- "$(cat "$SRC/agent/prompts/feedback.md")" > "$AGENT/claude-output.json" ) \
+  || log "claude exited non-zero ($?)"
+jq -r '"  turns=\(.num_turns // "?") cost=$\(.total_cost_usd // "?") error=\(.is_error // false)"' "$AGENT/claude-output.json" 2>/dev/null || true
+
+RESULT="$WORK/RESULT.json"
+if ! jq -e '.threads | type == "array"' "$RESULT" >/dev/null 2>&1; then
+  log "no usable RESULT.json; every thread is reported as failed"
+  jq -n --arg log "$RUN_LOG" '{threads: [], summary: ("session ended without RESULT.json; see " + $log)}' > "$RESULT"
+fi
+# Every shipped thread becomes failed with the given reason; commits are discarded.
+fail_shipped() {
+  local why="$1"
+  log "shipped -> failed: $why"
+  jq --arg why "$why" '.threads |= map(if .kind == "shipped" then .kind = "failed" | .text = ("Not shipped: " + $why + "\n\nWhat I had done: " + .text) else . end)' \
+    "$RESULT" > "$RESULT.tmp" && mv "$RESULT.tmp" "$RESULT"
+  git -C "$WORK" reset --quiet --hard "$BASE"
+}
+
+if jq -e '.threads | any(.kind == "shipped")' "$RESULT" >/dev/null; then
+  [[ -z "$(git -C "$WORK" status --porcelain)" ]] || log "warning: uncommitted changes left in the worktree are ignored"
+  if [[ -z "$(git -C "$WORK" log --oneline "$BASE..$BRANCH")" ]]; then
+    fail_shipped "the session reported a shipment but committed nothing."
+  elif ! ( cd "$WORK" && bun test > "$AGENT/test-output.txt" 2>&1 ); then
+    fail_shipped "$(printf 'the tests failed after the change. Last lines:\n%s' "$(tail -n 15 "$AGENT/test-output.txt")")"
+  elif ! git -C "$SRC" merge --quiet --ff-only "$BRANCH"; then
+    fail_shipped "main could not be fast-forwarded (it moved, or has uncommitted changes in the way)."
+  elif ! ( cd "$SRC/deploy" && docker compose up -d --build > "$AGENT/deploy-output.txt" 2>&1 ); then
+    # Already on main: say so rather than pretend nothing happened.
+    log "deploy failed; commits are on main"
+    jq --arg log "$RUN_LOG" '.threads |= map(if .kind == "shipped" then .kind = "failed" | .text = ("Committed to main, but the rebuild failed; the running app is unchanged. See " + $log + "\n\n" + .text) else . end)' \
+      "$RESULT" > "$RESULT.tmp" && mv "$RESULT.tmp" "$RESULT"
+  else
+    log "merged $(git -C "$SRC" log --oneline "$BASE..HEAD" | wc -l) commit(s) and rebuilt"
+  fi
+fi
+
+bun "$SRC/agent/threads.ts" finish "$RESULT" "$AGENT/open-ids.json"
+log "summary: $(jq -r '.summary // ""' "$RESULT")"
+log "run complete"

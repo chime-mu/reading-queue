@@ -21,7 +21,7 @@ import { applyDecision, applyAgingDrop, applyAgingReturn, applyUndo, compassPath
 import { setCompassField } from "./writer";
 import { journal, logRun, readRunLog, lastUndoSession, recordUndo } from "./journal";
 import { pullRebase, commitAndPush } from "./git";
-import { appendFeedback, parseFeedback } from "./feedback";
+import { appendFeedback, parseFeedback, loadThreads, reportAppProblem } from "./feedback";
 
 function todayISO(): string {
   const d = new Date();
@@ -38,6 +38,8 @@ function refreshGit() {
   pullRebase()
     .then((r) => {
       gitStatus = { when: new Date().toISOString(), detail: r.ok ? "pulled" : `pull failed: ${r.detail.split("\n")[0]}` };
+      // The app files its own problems as feedback threads; the agent treats them like Michael's.
+      if (!r.ok) reportAppProblem(`Git pull of the vault failed: ${r.detail.split("\n")[0]}`).catch(() => {});
     })
     .finally(() => {
       pulling = false;
@@ -110,8 +112,11 @@ const routes: Record<string, (req: Request) => Promise<Response>> = {
     const daysInMonth = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate();
     const aging = await agingCandidates();
     const undoable = await lastUndoSession();
+    if (quarantined.length) reportAppProblem(`Quarantined with merge-conflict markers: ${quarantined.join(", ")}`).catch(() => {});
+    const fb = await loadThreads();
     return Response.json({
       counts,
+      feedback: { waiting: fb.filter((t) => t.state === "waiting").length, open: fb.filter((t) => t.state === "open").length },
       quarantined,
       skippedCount: skipped.length,
       scanDue: (counts.unread ?? 0) > 0 && !rows.some((r) => r.task === "scan" && r.date === todayKey),
@@ -200,6 +205,8 @@ const routes: Record<string, (req: Request) => Promise<Response>> = {
     await journal(await req.json());
     return Response.json({ ok: true });
   },
+
+  "GET /api/feedback/threads": async () => Response.json(await loadThreads()),
 
   "POST /api/feedback": async (req) => {
     const fb = parseFeedback(await req.json().catch(() => null));
@@ -387,6 +394,7 @@ const server = Bun.serve({
       try {
         return await handler(req);
       } catch (e) {
+        reportAppProblem(`${key} failed: ${String(e).slice(0, 500)}`).catch(() => {});
         return Response.json({ error: String(e) }, { status: 500 });
       }
     }

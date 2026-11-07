@@ -527,3 +527,58 @@ describe("feedback", () => {
     expect(typeof fx).toBe("function");
   });
 });
+
+describe("feedback threads", () => {
+  const THREADS = [
+    { id: "2026-01-02T10:00:00.000Z", state: "open", from: "you", title: "Make it blue", messages: [{ id: "2026-01-02T10:00:00.000Z", from: "you", text: "Make it blue" }] },
+    {
+      id: "2026-01-01T10:00:00.000Z",
+      state: "waiting",
+      from: "you",
+      title: "Bigger font",
+      messages: [
+        { id: "2026-01-01T10:00:00.000Z", from: "you", text: "Bigger font", screen: "card" },
+        { id: "2026-01-01T11:00:00.000Z", from: "agent", kind: "question", text: "Everywhere, or on cards?" },
+      ],
+    },
+  ];
+  const home = {
+    ...initialState,
+    mode: "home",
+    home: { counts: {}, aging: [], quarantined: [], git: { detail: "" }, streak: "", feedback: { waiting: 1, open: 1 } },
+  };
+
+  test("home says when a thread waits for you, and f opens the list", () => {
+    expect(view(home)).toContain("1 thread waiting for you");
+    const [s, fx] = update(home, keymapFor(home).find((b: any) => b.key === "f").action);
+    expect(s.mode).toBe("loading");
+    expect(typeof fx).toBe("function");
+  });
+
+  test("list, open, reply with the thread id, refresh in place, back", () => {
+    const list = step(home, { type: "threadsLoaded", data: THREADS });
+    expect(list.mode).toBe("threads");
+    expect(view(list)).toContain("waiting for you");
+    const t = step(list, { type: "openThread", index: 1 });
+    expect(t.mode).toBe("thread");
+    expect(view(t)).toContain("Everywhere, or on cards?");
+    const prompted = step(t, keymapFor(t).find((b: any) => b.key === "r").action);
+    expect(prompted.prompt.then).toEqual({ type: "sendReply", reply_to: THREADS[1].id });
+    const [sent, fx] = update(prompted, { type: "promptSubmit", value: "On cards" });
+    expect(sent.prompt).toBeNull();
+    expect(typeof fx).toBe("function");
+    const [saved, reload] = update(sent, { type: "feedbackSaved" });
+    expect(typeof reload).toBe("function");
+    const refreshed = step(saved, { type: "threadsLoaded", data: THREADS });
+    expect(refreshed.mode).toBe("thread");
+    expect(refreshed.notice).toContain("Reply saved");
+    expect(step(refreshed, { type: "threadBack" }).mode).toBe("threads");
+  });
+
+  test("a failed reply reopens the prompt as a reply, not a new note", () => {
+    const t = { ...initialState, mode: "thread", thread: THREADS[1], threads: THREADS };
+    const s = step(t, { type: "feedbackFailed", text: "On cards", reply_to: THREADS[1].id });
+    expect(s.prompt.then).toEqual({ type: "sendReply", reply_to: THREADS[1].id });
+    expect(step(t, { type: "feedbackFailed", text: "x" }).prompt.then).toEqual({ type: "sendFeedback" });
+  });
+});

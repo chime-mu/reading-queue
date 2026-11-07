@@ -6,6 +6,7 @@
 node_modules
 test
 tools
+agent
 .env
 deploy/.env
 monitor.local.json

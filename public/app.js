@@ -106,6 +106,7 @@ export const initialState = {
   mode: "loading", // loading | home | agingview | card | end | committing | done
   //                  readpick | readitem | review | orphan | mint
   //                  library | libitem | neterror | model | guide
+  //                  threads | thread (the feedback conversation)
   error: "", // last network failure, shown until the next attempt
   notice: "", // a one-time confirmation, gone after the next action
   saved: null, // an unfinished session found after a reload (see sessionToSave)
@@ -134,6 +135,8 @@ export const initialState = {
   //   continuation as data, never a closure.
   prompt: null,
   result: null, // done screen: {title, lines:[], git}
+  threads: [], // /api/feedback/threads payload
+  thread: null, // the one open on the thread screen
 };
 
 // ---------------------------------------------------------------- effects
@@ -163,7 +166,11 @@ const FX = {
   feedback: (text, context) => (d) =>
     post("/api/feedback", { text, ...context })
       .then(() => d({ type: "feedbackSaved" }))
-      .catch(() => d({ type: "feedbackFailed", text })),
+      .catch(() => d({ type: "feedbackFailed", text, reply_to: context.reply_to })),
+  threads: () => (d) =>
+    fetch("/api/feedback/threads")
+      .then(json)
+      .then((data) => d({ type: "threadsLoaded", data })),
   library: ({ q, status, req }, offset) => (d) =>
     fetch(`/api/library?${new URLSearchParams({ q, status, offset: String(offset) })}`)
       .then(json)
@@ -182,7 +189,7 @@ const decisionPayload = (d) => ({
 });
 
 export function update(s, a) {
-  if (s.notice && a.type !== "feedbackSaved") s = { ...s, notice: "" };
+  if (s.notice && a.type !== "feedbackSaved" && a.type !== "threadsLoaded") s = { ...s, notice: "" };
   switch (a.type) {
     // ---- home ----
     case "loadHome":
@@ -311,7 +318,10 @@ export function update(s, a) {
     case "sendFeedback":
       return [s, FX.feedback(a.text, feedbackContext(s))];
     case "feedbackSaved":
-      return [{ ...s, notice: "Feedback saved." }, null];
+      // A reply from the thread screen: refresh the thread so it shows at once.
+      return s.mode === "thread"
+        ? [{ ...s, notice: "Reply saved. The agent picks it up on its next run." }, FX.threads()]
+        : [{ ...s, notice: "Feedback saved." }, null];
     case "feedbackFailed":
       // Never lose what was typed: reopen it, ready to send again.
       return [
@@ -324,10 +334,31 @@ export function update(s, a) {
             withPicker: false,
             stage: "text",
             text: a.text,
+            then: a.reply_to ? { type: "sendReply", reply_to: a.reply_to } : feedback.action.then,
           },
         },
         null,
       ];
+    case "openThreads":
+      return [{ ...s, mode: "loading", prompt: null, error: "" }, FX.threads()];
+    case "threadsLoaded": {
+      const thread = s.mode === "thread" && s.thread ? (a.data.find((t) => t.id === s.thread.id) ?? s.thread) : null;
+      return [{ ...s, mode: thread ? "thread" : "threads", threads: a.data, thread }, null];
+    }
+    case "openThread":
+      return s.threads[a.index] ? [{ ...s, mode: "thread", thread: s.threads[a.index] }, null] : [s, null];
+    case "threadBack":
+      return [{ ...s, mode: "threads", thread: null, prompt: null }, null];
+    case "replyThread":
+      return update(s, {
+        type: "openPrompt",
+        label: "Your reply",
+        hint: "The agent reads it on its next run, within the hour.",
+        multiline: true,
+        then: { type: "sendReply", reply_to: s.thread.id },
+      });
+    case "sendReply":
+      return [s, FX.feedback(a.text, { reply_to: a.reply_to, screen: "thread" })];
     case "stage": {
       const item = s.items[s.idx];
       const d = { item, action: a.action, pull: a.pull, yield: a.yield, for: a.for };
@@ -536,6 +567,7 @@ export function keymapFor(s) {
         ...(s.home?.droppedBacklog ? [{ key: "b", label: "backlog", action: { type: "go", name: "backlog" } }] : []),
         ...(s.home?.undoAvailable ? [{ key: "U", label: "undo last session", action: { type: "undoLast" } }] : []),
         { key: "g", hidden: true, action: { type: "showGuide" } },
+        { key: "f", hidden: true, action: { type: "openThreads" } },
         feedback,
       ];
     }
@@ -550,6 +582,17 @@ export function keymapFor(s) {
         { key: "m", label: "the model", action: { type: "showModel" } },
         feedback,
         { key: "Escape", label: "back", action: { type: "closeModel" } },
+      ];
+    case "threads":
+      return [
+        ...s.threads.slice(0, PICK_KEYS.length).map((_, i) => ({ key: PICK_KEYS[i], hidden: true, action: { type: "openThread", index: i } })),
+        feedback,
+        { key: "Escape", label: "home", action: { type: "loadHome" } },
+      ];
+    case "thread":
+      return [
+        { key: "r", label: "reply", action: { type: "replyThread" } },
+        { key: "Escape", label: "back", action: { type: "threadBack" } },
       ];
     case "library":
       return [
@@ -740,6 +783,7 @@ function homeView(s) {
   const st = s.home;
   const inbox = st.counts.unread ?? 0;
   const agingActive = st.aging.length > 0 && !s.agingHidden;
+  const fb = st.feedback ?? { waiting: 0, open: 0 };
   return `
     <div class="eyebrow">READING · ${esc(s.today ?? "")}</div>
     ${st.quarantined.length ? `<div class="banner warn">${st.quarantined.length} file(s) quarantined with merge-conflict markers: ${st.quarantined.map(esc).join(", ")}. Resolve in git before they rejoin the queue.</div>` : ""}
@@ -755,6 +799,13 @@ function homeView(s) {
       ${st.reviewDue ? "Monthly review is due — walk the compass before the month ends." : "Monthly review — where projects and theses are continued, closed or minted. Due at month's end."}
       <span class="k">v</span></button>
     <button class="due" data-action='{"type":"openLibrary"}'>Library — search and browse everything.<span class="k">l</span></button>
+    <button class="due ${fb.waiting ? "" : "dim"}" data-action='{"type":"openThreads"}'>${
+      fb.waiting
+        ? `Feedback — ${fb.waiting} thread${fb.waiting === 1 ? "" : "s"} waiting for you.`
+        : fb.open
+          ? `Feedback — ${fb.open} note${fb.open === 1 ? "" : "s"} waiting for the agent.`
+          : "Feedback — the conversation with the agent."
+    }<span class="k">f</span></button>
     ${st.droppedBacklog ? `<button class="due dim" data-action='{"type":"go","name":"backlog"}'>Backlog — ${st.droppedBacklog} amnestied items, browsable when curiosity strikes. Optional, finite.<span class="k">b</span></button>` : ""}
     <button class="due dim" data-action='{"type":"showGuide"}'>Guide — how to use this, and the model behind it.<span class="k">g</span></button>
     <div class="homeline">${esc(st.streak)}</div>
@@ -885,6 +936,49 @@ function mintView(s) {
       <input id="m-serves" placeholder="serves (thesis name, optional)" />
     </div>
     <div class="homeline">${s.reviewDecisions.length} verdicts + ${s.orphanDecisions.length} orphan decisions staged.</div>`;
+}
+
+
+// ---- feedback threads: the conversation with the agent ----
+const fmtWhen = (iso) => {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+const STATE_LABEL = { waiting: "waiting for you", open: "waiting for the agent", closed: "done" };
+const WHO = { you: "you", app: "the app", agent: "the agent" };
+
+function threadsView(s) {
+  const rows = s.threads
+    .map((t, i) => {
+      const last = t.messages[t.messages.length - 1];
+      return `<li><button type="button" class="librow" ${act({ type: "openThread", index: i })}>
+        <span class="libtitle">${esc(t.title)}</span>
+        <span class="libmeta"><span class="state-${t.state}">${STATE_LABEL[t.state]}</span> · ${t.messages.length} message${t.messages.length === 1 ? "" : "s"} · ${esc(fmtWhen(last.id))}${t.from === "app" ? " · filed by the app" : ""}</span>
+        ${last.from === "agent" ? `<span class="libdesc"><span class="kind-${last.kind}">${last.kind}</span> · ${esc(last.text.split("\n")[0])}</span>` : ""}
+      </button></li>`;
+    })
+    .join("");
+  return `
+    <div class="eyebrow">FEEDBACK · ${s.threads.length} thread${s.threads.length === 1 ? "" : "s"}</div>
+    ${s.threads.length ? `<ul class="lib">${rows}</ul>` : `<p class="quiet">No notes yet. Press ! on any screen to write one; the agent answers here.</p>`}`;
+}
+
+function threadView(s) {
+  const t = s.thread;
+  const msgs = t.messages
+    .map(
+      (m) => `<div class="msg ${m.from}">
+      <div class="who">${WHO[m.from]}${m.kind ? ` · <span class="kind-${m.kind}">${m.kind}</span>` : ""} · ${esc(fmtWhen(m.id))}${m.screen ? ` · on ${esc(m.screen)}${m.item ? `: ${esc(m.item)}` : ""}` : ""}</div>
+      <div class="text">${md(m.text)}</div>
+    </div>`,
+    )
+    .join("");
+  return `
+    <div class="eyebrow">FEEDBACK · <span class="state-${t.state}">${STATE_LABEL[t.state]}</span></div>
+    ${msgs}
+    ${t.state === "waiting" ? `<p class="hint-line">Your reply hands this back to the agent.</p>` : t.state === "closed" ? `<p class="hint-line">A reply reopens it.</p>` : ""}`;
 }
 
 function modelView() {
@@ -1148,12 +1242,20 @@ function guideView() {
       that NetBird is connected on this device. There is no offline mode.</li>
     </ul>
 
-    <h2>Feedback</h2>
+    <h2>Feedback, and the agent that answers it</h2>
     <p>If something bothers you while you're using the app, press <kbd>!</kbd> <strong>feedback</strong>,
     which is available on nearly every screen, and say so in your own words. The screen and the item
-    you're on are saved with it, and your session stays exactly where it was. Claude can read these
-    notes on the server, but it doesn't check on its own: ask it to go through your feedback, and it
-    will propose or make the changes you asked for.</p>
+    you're on are saved with it, and your session stays exactly where it was.</p>
+    <p>Once an hour an agent reads every note that has no answer yet and replies in the same thread,
+    under <strong>Feedback</strong> on the home screen, with one of three outcomes:</p>
+    <ul>
+      <li><strong>shipped</strong>: it changed the app. The change is live when you read the reply.</li>
+      <li><strong>declined</strong>: it won't change it, and says why.</li>
+      <li><strong>question</strong>: it needs a decision from you before it does anything.</li>
+    </ul>
+    <p>A question, or a failed attempt, waits for you: the home screen says so, and your reply in the
+    thread hands it back. You can reply to any thread, also a finished one, to reopen it. The app
+    files notes about itself too, such as a failed sync, and those get the same treatment.</p>
   </div>`;
 }
 
@@ -1203,6 +1305,10 @@ export function view(s) {
                         ? mintView(s)
                         : s.mode === "model"
                           ? modelView()
+                          : s.mode === "threads"
+                            ? threadsView(s)
+                            : s.mode === "thread"
+                              ? threadView(s)
                           : s.mode === "guide"
                             ? guideView()
                           : s.mode === "library"

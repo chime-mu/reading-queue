@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Build or refresh the feedback agent's sandbox under .data/agent and link the systemd
+# units. Idempotent; re-run after a git pull.
+#   home/   curated $HOME for the session: Claude login and git identity, nothing else
+#   work/   the git worktree on branch agent/feedback (created by the first run)
+#   log/    per-run logs, only for runs that had work
+set -euo pipefail
+SRC="$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
+AGENT="$SRC/.data/agent"
+H="$AGENT/home"
+mkdir -p "$H/.claude" "$AGENT/log"
+
+ln -sfn "$HOME/.claude/.credentials.json" "$H/.claude/.credentials.json"
+if [[ ! -f "$H/.claude.json" ]]; then
+  jq '{hasCompletedOnboarding, oauthAccount, userID, installMethod, lastOnboardingVersion, numStartups: 1, autoUpdates: false}' \
+    "$HOME/.claude.json" > "$H/.claude.json"
+fi
+jq -n --arg hook "$SRC/agent/hooks/pre-tool.sh" '{
+  hooks: { PreToolUse: [ { matcher: "Bash|Edit|Write|MultiEdit|NotebookEdit", hooks: [ { type: "command", command: $hook } ] } ] },
+  includeCoAuthoredBy: true
+}' > "$H/.claude/settings.json"
+[[ -e "$HOME/.gitconfig" ]] && ln -sfn "$HOME/.gitconfig" "$H/.gitconfig"
+chmod 700 "$AGENT" "$H"
+chmod +x "$SRC/agent/bin/run" "$SRC/agent/hooks/pre-tool.sh"
+
+mkdir -p "$HOME/.config/systemd/user"
+ln -sfn "$SRC/agent/systemd/reading-agent.service" "$HOME/.config/systemd/user/reading-agent.service"
+ln -sfn "$SRC/agent/systemd/reading-agent.timer" "$HOME/.config/systemd/user/reading-agent.timer"
+systemctl --user daemon-reload
+systemctl --user enable --now reading-agent.timer >/dev/null
+echo "sandbox ready at $AGENT; timer: $(systemctl --user is-active reading-agent.timer)"

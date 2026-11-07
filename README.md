@@ -86,8 +86,11 @@ works this way. When you change how a session behaves, update the guide in `guid
 `public/app.js`, to match.
 
 **Feedback** (`!`, on nearly every screen) appends your note, with the current screen and item,
-to `feedback.jsonl` in `READING_APP_DIR`. It stays on the server and is never committed. See
-"Feedback from the app" in `CLAUDE.md` for how an agent works through it.
+to `feedback.jsonl` in `READING_APP_DIR`. It stays on the server and is never committed. Every
+note is a thread: an hourly agent (`agent/`, see its README) answers it in the app with *shipped*,
+*declined* or *question*, and **Feedback** on the home screen is the conversation. The app files
+notes about itself the same way (a failed pull, a quarantined file, a request that threw). See
+"Feedback from the app" in `CLAUDE.md` for the files and the states.
 
 ## Write safety
 
