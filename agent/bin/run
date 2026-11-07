@@ -72,7 +72,7 @@ fail_shipped() {
 }
 
 if jq -e '.threads | any(.kind == "shipped")' "$RESULT" >/dev/null; then
-  [[ -z "$(git -C "$WORK" status --porcelain)" ]] || log "warning: uncommitted changes left in the worktree are ignored"
+  [[ -z "$(git -C "$WORK" status --porcelain | grep -v -E " (RESULT\.json|THREADS\.md)$")" ]] || log "warning: uncommitted changes left in the worktree are ignored"
   if [[ -z "$(git -C "$WORK" log --oneline "$BASE..$BRANCH")" ]]; then
     fail_shipped "the session reported a shipment but committed nothing."
   elif ! ( cd "$WORK" && bun test > "$AGENT/test-output.txt" 2>&1 ); then
