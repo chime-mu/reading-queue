@@ -956,7 +956,7 @@ function threadsView(s) {
       return `<li><button type="button" class="librow" ${act({ type: "openThread", index: i })}>
         <span class="libtitle">${esc(t.title)}</span>
         <span class="libmeta"><span class="state-${t.state}">${STATE_LABEL[t.state]}</span> · ${t.messages.length} message${t.messages.length === 1 ? "" : "s"} · ${esc(fmtWhen(last.id))}${t.from === "app" ? " · filed by the app" : ""}</span>
-        ${last.from === "agent" ? `<span class="libdesc"><span class="kind-${last.kind}">${last.kind}</span> · ${esc(last.text.split("\n")[0])}</span>` : ""}
+        ${last.from === "agent" ? `<span class="libdesc"><span class="kind-${last.kind}">${last.kind}</span> · ${esc(last.text.split("\n")[0])}</span>` : t.outcome ? `<span class="libdesc">${esc(t.outcome)}</span>` : ""}
       </button></li>`;
     })
     .join("");
@@ -978,6 +978,7 @@ function threadView(s) {
   return `
     <div class="eyebrow">FEEDBACK · <span class="state-${t.state}">${STATE_LABEL[t.state]}</span></div>
     ${msgs}
+    ${t.outcome && !t.messages.some((m) => m.from === "agent") ? `<div class="msg agent"><div class="who">closed by hand</div><div class="text">${md(t.outcome)}</div></div>` : ""}
     ${t.state === "waiting" ? `<p class="hint-line">Your reply hands this back to the agent.</p>` : t.state === "closed" ? `<p class="hint-line">A reply reopens it.</p>` : ""}`;
 }
 

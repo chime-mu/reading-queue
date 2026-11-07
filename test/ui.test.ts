@@ -575,6 +575,12 @@ describe("feedback threads", () => {
     expect(step(refreshed, { type: "threadBack" }).mode).toBe("threads");
   });
 
+  test("a thread closed by hand shows its outcome instead of an answer", () => {
+    const t = { id: "2026-01-01T10:00:00.000Z", state: "closed", from: "you", title: "x", outcome: "fixed in the guide", messages: [{ id: "2026-01-01T10:00:00.000Z", from: "you", text: "x" }] };
+    expect(view({ ...initialState, mode: "thread", thread: t, threads: [t] })).toContain("fixed in the guide");
+    expect(view({ ...initialState, mode: "threads", threads: [t] })).toContain("fixed in the guide");
+  });
+
   test("a failed reply reopens the prompt as a reply, not a new note", () => {
     const t = { ...initialState, mode: "thread", thread: THREADS[1], threads: THREADS };
     const s = step(t, { type: "feedbackFailed", text: "On cards", reply_to: THREADS[1].id });
