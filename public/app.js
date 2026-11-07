@@ -300,10 +300,11 @@ export function update(s, a) {
       ];
     case "toggleTests":
       return [{ ...s, showTests: !s.showTests }, null];
+    // The guide and the model open each other; "back" from either returns to
+    // where the first of them was opened, never to the other explainer.
     case "showModel":
-      return [{ ...s, mode: "model", modelReturn: s.mode }, null];
+      return [{ ...s, mode: "model", modelReturn: s.mode === "guide" ? s.modelReturn : s.mode }, null];
     case "showGuide":
-      // Opened from the model, "back" still returns to where the model was opened.
       return [{ ...s, mode: "guide", modelReturn: s.mode === "model" ? s.modelReturn : s.mode }, null];
     case "closeModel":
       return [{ ...s, mode: s.modelReturn ?? "home", modelReturn: null }, null];
@@ -534,7 +535,6 @@ export function keymapFor(s) {
         { key: "l", label: "library", action: { type: "openLibrary" } },
         ...(s.home?.droppedBacklog ? [{ key: "b", label: "backlog", action: { type: "go", name: "backlog" } }] : []),
         ...(s.home?.undoAvailable ? [{ key: "U", label: "undo last session", action: { type: "undoLast" } }] : []),
-        { key: "m", label: "the model", action: { type: "showModel" } },
         { key: "g", hidden: true, action: { type: "showGuide" } },
         feedback,
       ];
@@ -546,7 +546,11 @@ export function keymapFor(s) {
         { key: "Escape", label: "back", action: { type: "closeModel" } },
       ];
     case "guide":
-      return [feedback, { key: "Escape", label: "back", action: { type: "closeModel" } }];
+      return [
+        { key: "m", label: "the model", action: { type: "showModel" } },
+        feedback,
+        { key: "Escape", label: "back", action: { type: "closeModel" } },
+      ];
     case "library":
       return [
         { key: "Enter", label: "search", action: { type: "libSearch" } },
@@ -748,11 +752,11 @@ function homeView(s) {
       ${st.queuedCount ? `Read — ${st.queuedCount} pulled item${st.queuedCount === 1 ? "" : "s"} waiting.` : "Nothing queued for deep reading. That is the system working."}
       <span class="k">r</span></button>
     <button class="due ${st.reviewDue ? "" : "dim"}" data-action='{"type":"go","name":"review"}'>
-      ${st.reviewDue ? "Monthly review is due — walk the compass before the month ends." : "Monthly review — at month's end."}
+      ${st.reviewDue ? "Monthly review is due — walk the compass before the month ends." : "Monthly review — where projects and theses are continued, closed or minted. Due at month's end."}
       <span class="k">v</span></button>
     <button class="due" data-action='{"type":"openLibrary"}'>Library — search and browse everything.<span class="k">l</span></button>
     ${st.droppedBacklog ? `<button class="due dim" data-action='{"type":"go","name":"backlog"}'>Backlog — ${st.droppedBacklog} amnestied items, browsable when curiosity strikes. Optional, finite.<span class="k">b</span></button>` : ""}
-    <button class="due dim" data-action='{"type":"showGuide"}'>Guide — what this is and how to use it.<span class="k">g</span></button>
+    <button class="due dim" data-action='{"type":"showGuide"}'>Guide — how to use this, and the model behind it.<span class="k">g</span></button>
     <div class="homeline">${esc(st.streak)}</div>
     <div class="homeline quiet" style="font-size:0.8rem">git: ${esc(st.git.detail)}</div>`;
 }
@@ -934,12 +938,68 @@ function modelView() {
     <span class="act-queued">queued</span> — a pull line earned it a future deep read. ·
     <span class="act-queued">read</span> — deep-read, yield filed. ·
     unread — merely not yet decided.</p>
+    <p><span class="act-fun">fun</span> and <span class="act-dropped">dropped</span> are both finished,
+    and nothing downstream treats them differently: neither feeds a bet, and neither trains the
+    filter that chooses what the source monitor brings in. The difference is the record. Fun says
+    you were glad it came; dropped says it was noise for you. Both stay in the library, filterable
+    by status, so the split is there if it is ever wanted for tuning what gets captured.</p>
 
     <h2>Where it all lives</h2>
     <p>Every object is a plain markdown file in the vault's <code>compass/</code> folder — no
-    machinery, readable in Obsidian, editable by hand. The monthly review ceremony (<kbd>v</kbd>
-    from home) is where bets are continued, killed, or minted, and the only place minting happens.</p>
+    machinery, readable in Obsidian, editable by hand. That is also how you edit one: the claim,
+    the due date, what shipping looks like. The app only ever moves their status and appends to
+    their Evidence. The monthly review ceremony (<kbd>v</kbd> from home, any time) is where bets
+    are continued, killed, or minted, and the only place the app creates one. The guide has the
+    details.</p>
   </div>`;
+}
+
+
+// The whole loop in one picture, for the guide. Drawn in a 360-wide box so the
+// text keeps its size at phone width; colours come from the stylesheet.
+function processFigure() {
+  const box = (x, y, w, h, lines, cls = "") => {
+    const lh = 15;
+    const y0 = y + h / 2 - ((lines.length - 1) * lh) / 2 + 4.5;
+    return (
+      `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="7" class="fbox" />` +
+      lines.map((t, i) => `<text x="${x + w / 2}" y="${y0 + i * lh}" text-anchor="middle" class="${cls}">${esc(t)}</text>`).join("")
+    );
+  };
+  const note = (x, y, lines, anchor = "middle") =>
+    lines.map((t, i) => `<text x="${x}" y="${y + i * 12.5}" text-anchor="${anchor}" class="fnote">${esc(t)}</text>`).join("");
+  const line = (x1, y1, x2, y2, head = true) =>
+    `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="farrow"${head ? ' marker-end="url(#fhead)"' : ""} />`;
+  const cols = [49, 137, 225, 313];
+  return `<svg class="figure" viewBox="0 0 360 506" role="img"
+    aria-label="A captured link becomes a summary page in the inbox. The daily scan decides each one: scanned, fun, dropped or queued. Queued items are read, and their yield line lands in the evidence of a thesis or project. The monthly review continues, closes or kills theses and projects and mints the next project.">
+    <defs><marker id="fhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="fhead" /></marker></defs>
+    ${box(70, 6, 220, 32, ["You capture a link (share sheet)"])}
+    ${line(180, 38, 180, 60)}
+    ${box(40, 60, 280, 46, ["The pipeline writes a summary page", "into your inbox"])}
+    ${line(180, 106, 180, 146)}
+    ${note(188, 124, ["daily scan:", "one card, one decision"], "start")}
+    ${line(cols[0], 146, cols[3], 146, false)}
+    ${cols.map((c) => line(c, 146, c, 156, false)).join("")}
+    ${box(10, 156, 78, 34, ["scanned"], "act-scanned")}
+    ${box(98, 156, 78, 34, ["fun"], "act-fun")}
+    ${box(186, 156, 78, 34, ["dropped"], "act-dropped")}
+    ${box(274, 156, 78, 34, ["queued"], "act-queued")}
+    ${note(cols[0], 204, ["summary was", "enough. Done."])}
+    ${note(cols[1], 204, ["for pleasure.", "Done."])}
+    ${note(cols[2], 204, ["not for you.", "Stays in the", "library."])}
+    ${note(cols[3], 204, ["worth a deep", "read. Needs a", "pull line."])}
+    ${line(313, 238, 313, 256)}
+    ${box(274, 256, 78, 30, ["read"], "act-queued")}
+    ${line(313, 286, 313, 304)}
+    ${box(274, 304, 78, 30, ["yield line"], "act-queued")}
+    ${note(266, 316, ["what did it", "give you?"], "end")}
+    ${line(313, 334, 313, 352)}
+    ${box(130, 352, 222, 46, ["Evidence of the thesis", "or project it served"])}
+    ${line(241, 418, 241, 398)}
+    ${box(10, 418, 342, 56, ["Monthly review", "continue, close or kill each thesis and project;", "mint next month's project"])}
+    ${note(180, 492, ["Aging, never silent: unread 14 active days → dropped;", "queued 30 active days without a project → inbox"])}
+  </svg>`;
 }
 
 // Keys are written next to the button's label because touch screens hide <kbd>:
@@ -956,8 +1016,11 @@ function guideView() {
     there is, so marking one <span class="act-scanned">scanned</span> is a success, not a
     postponement. A few items earn a deep read, and for those you say what the read would
     change. Dropping loses nothing, because every page stays searchable.</p>
-    <p class="quiet">This guide covers how to use the app. <em>The model</em>, on the home
-    screen, covers why it works this way.</p>
+    <p class="quiet">This guide covers how to use the app. <em>The model</em>, <kbd>m</kbd> below,
+    covers why it works this way.</p>
+
+    <h2>The whole loop</h2>
+    ${processFigure()}
 
     <h2>The rhythm</h2>
     <ul>
@@ -974,8 +1037,11 @@ function guideView() {
     <p>You get one card at a time. Decide from the summary:</p>
     <ul class="keys">
       <li><kbd>s</kbd> <strong>scanned</strong>: the summary was enough. This is the usual answer.</li>
-      <li><kbd>d</kbd> <strong>drop</strong>: not for you.</li>
-      <li><kbd>f</kbd> <strong>fun</strong>: it's for pleasure, and you owe no justification.</li>
+      <li><kbd>d</kbd> <strong>drop</strong>: not for you. The page stays in the library, where you
+      can still change your mind.</li>
+      <li><kbd>f</kbd> <strong>fun</strong>: you read it, or will, purely for pleasure. It is finished,
+      like scanned, with nothing to file. If it isn't for you at all, drop it instead; nothing else
+      tells the two apart.</li>
       <li><kbd>q</kbd> <strong>queue</strong>: worth a deep read. You must answer “what would the
       full read change?”. “Fun — weekend” is a valid answer.</li>
       <li><kbd>y</kbd> <strong>yield</strong>: scanned, and the summary gave you something worth
@@ -1028,6 +1094,24 @@ function guideView() {
     inbox. Last, you can create next month's project, up to the limit of three active. Nothing is
     saved until the final commit, so ending the review early discards it. With no active thesis
     or project, there's nothing to walk through, and the review goes straight back home.</p>
+
+    <h2>Projects and theses: where they come from</h2>
+    <p>You never add or edit a project or thesis from a card. That is deliberate: an item can feed
+    a bet, never create one. Three things happen in three places:</p>
+    <ul>
+      <li><strong>Creating a project</strong> is the last step of the monthly review. The review
+      opens from home with <kbd>v</kbd> at any time, dimmed or not; walk through with
+      <strong>continue</strong> to reach it. A name and a due date are enough. Three can be active.</li>
+      <li><strong>Changing their status</strong> is the review's verdicts: continue, close, kill.</li>
+      <li><strong>Everything else</strong> is edited by hand in Obsidian: the claim, the due date,
+      what shipping looks like, which thesis a project serves. The files are
+      <code>Project - name.md</code> and <code>Thesis - name.md</code> in the vault's
+      <code>compass/</code> folder. The app reads the folder fresh on every screen, so an edit shows
+      up at once. Renaming a file that queued items point at makes them orphans at the next review.</li>
+    </ul>
+    <p>A new thesis is also a hand-made file in that folder, and needs two evidence lines already in
+    hand. The lenses under each card are intents, the third kind of object: derived from your roles
+    with Claude, and rarely touched.</p>
 
     <h2>Aging</h2>
     <p>Items you never decide on age out, but never silently. The home screen tells you and waits:</p>

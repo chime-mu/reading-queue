@@ -452,6 +452,26 @@ describe("guide", () => {
     expect(apply(s, { type: "closeModel" }).mode).toBe("home");
   });
 
+  test("home has one way in, the guide, and the model is reached from it", () => {
+    expect(keymapFor(homeState).some((b: any) => b.key === "m")).toBe(false);
+    expect(view(homeState)).toContain("Guide");
+    const guide = apply(homeState, { type: "showGuide" });
+    expect(keymapFor(guide).some((b: any) => b.key === "m" && b.label)).toBe(true);
+    expect(view(guide)).toContain("<svg");
+    expect(view(guide)).toContain("Projects and theses");
+    const model = apply(guide, { type: "showModel" });
+    expect(model.mode).toBe("model");
+    expect(apply(model, { type: "closeModel" }).mode).toBe("home");
+  });
+
+  test("guide then model from a card, back still returns to the card", () => {
+    const card = { ...initialState, mode: "card", items: ITEMS, intents: [], decisions: [], idx: 1 };
+    const model = apply(apply(card, { type: "showGuide" }), { type: "showModel" });
+    const back = apply(model, { type: "closeModel" });
+    expect(back.mode).toBe("card");
+    expect(back.idx).toBe(1);
+  });
+
   test("through the model, back still returns to the session", () => {
     const card = { ...initialState, mode: "card", items: ITEMS, intents: [], decisions: [{ item: ITEMS[0], action: "scanned" }], idx: 1 };
     const model = apply(card, { type: "showModel" });

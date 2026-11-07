@@ -269,6 +269,13 @@ a.src:hover { text-decoration: underline; }
 .guide ul { margin: 0 0 0.9em; padding-left: 1.2em; font-size: 0.98rem; }
 .guide li { margin: 0.35em 0; }
 .guide ul.keys { list-style: none; padding-left: 0; }
+/* the loop, drawn: text takes its colour from the .act-* classes */
+.figure { display: block; width: 100%; max-width: 480px; margin: 0.4rem auto 1.4rem; color: var(--ink); }
+.figure text { font-family: var(--serif); font-size: 12.5px; fill: currentColor; }
+.figure .fnote { font-family: var(--mono); font-size: 10px; color: var(--muted); }
+.figure .fbox { fill: var(--card); stroke: var(--line); }
+.figure .farrow { stroke: var(--muted); stroke-width: 1.2; fill: none; }
+.figure .fhead { fill: var(--muted); }
 
 @media (max-width: 480px) {
   #app { padding-top: 5vh; }

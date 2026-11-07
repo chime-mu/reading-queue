@@ -80,9 +80,10 @@ key). To ship a change, run `docker compose up -d --build` in `deploy/`.
 
 ## Guide and feedback
 
-The app explains itself: **Guide** on the home screen (`g`) covers how to use it, and **The
-model** (`m`) covers why it works this way. When you change how a session behaves, update the
-guide in `guideView()`, in `public/app.js`, to match.
+The app explains itself: **Guide** on the home screen (`g`) covers how to use it, with a drawn
+figure of the loop, and **The model** (`m`, from inside the guide or from a card) covers why it
+works this way. When you change how a session behaves, update the guide in `guideView()`, in
+`public/app.js`, to match.
 
 **Feedback** (`!`, on nearly every screen) appends your note, with the current screen and item,
 to `feedback.jsonl` in `READING_APP_DIR`. It stays on the server and is never committed. See
