@@ -2,6 +2,7 @@
 
 import { basename } from "node:path";
 import { allowedHosts, requestAllowed } from "./guard";
+import { assetVersion, stampVersion } from "./version";
 import {
   ALLOWED_HOSTS,
   HOST,
@@ -27,6 +28,9 @@ function todayISO(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
+
+// What the browser should be running: see version.ts. Fixed for the life of the process.
+const VERSION = await assetVersion(`${import.meta.dir}/public`);
 
 // Best-effort git pull, never blocking a request: refreshed in the background,
 // last result served.
@@ -128,6 +132,7 @@ const routes: Record<string, (req: Request) => Promise<Response>> = {
       aging,
       git: gitStatus,
       undoAvailable: undoable.length > 0,
+      version: VERSION,
     });
   },
 
@@ -400,8 +405,14 @@ const server = Bun.serve({
     }
     const file = url.pathname === "/" ? "/index.html" : url.pathname;
     const f = Bun.file(`${import.meta.dir}/public${file}`);
-    if (await f.exists()) return new Response(f);
-    return new Response("not found", { status: 404 });
+    if (!(await f.exists())) return new Response("not found", { status: 404 });
+    // The page carries the version on its asset URLs and is always revalidated,
+    // so a reload runs the current app rather than a cached one.
+    if (file === "/index.html")
+      return new Response(stampVersion(await f.text(), VERSION), {
+        headers: { "Content-Type": "text/html;charset=utf-8", "Cache-Control": "no-cache" },
+      });
+    return new Response(f);
   },
 });
 

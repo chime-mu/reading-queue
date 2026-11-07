@@ -100,6 +100,13 @@ export function sessionToSave(s) {
 export const PICK_KEYS = "123456789abcdefghij";
 const actionLabel = (a) => ({ "scanned+yield": "scanned + yield", return: "returned" }[a] ?? a);
 
+// The server rebuilds whenever the agent ships a change, while a phone keeps the
+// old page open for days. The page is stamped with the version of the files it
+// was served with (see version.ts); the home screen compares that with what the
+// server reports now and offers a reload when they differ. An unstamped page is
+// older than any server that stamps.
+export const behind = (s) => !!s.home?.version && s.version !== s.home.version;
+
 // ---------------------------------------------------------------- state
 
 export const initialState = {
@@ -114,6 +121,7 @@ export const initialState = {
   showTests: true,
   agingHidden: false,
   home: null, // /api/state payload
+  version: "", // the stamp on this page's script URL; the server reports its own in /api/state
   task: "scan", // scan | backlog (both use mode "card")
   items: [],
   idx: 0,
@@ -194,6 +202,9 @@ export function update(s, a) {
     // ---- home ----
     case "loadHome":
       return [{ ...s, mode: "loading", prompt: null, error: "" }, FX.loadHome()];
+    case "reload":
+      // Only offered from home, where nothing is in flight; a saved session survives in storage.
+      return [s, () => globalThis.location?.reload()];
     case "netError": {
       // Decisions live only in state, so a failed commit goes back to the
       // review screen with all of them intact and can simply be retried.
@@ -566,6 +577,7 @@ export function keymapFor(s) {
         { key: "l", label: "library", action: { type: "openLibrary" } },
         ...(s.home?.droppedBacklog ? [{ key: "b", label: "backlog", action: { type: "go", name: "backlog" } }] : []),
         ...(s.home?.undoAvailable ? [{ key: "U", label: "undo last session", action: { type: "undoLast" } }] : []),
+        ...(behind(s) ? [{ key: "R", label: "reload the app", action: { type: "reload" } }] : []),
         { key: "g", hidden: true, action: { type: "showGuide" } },
         { key: "f", hidden: true, action: { type: "openThreads" } },
         feedback,
@@ -786,6 +798,7 @@ function homeView(s) {
   const fb = st.feedback ?? { waiting: 0, open: 0 };
   return `
     <div class="eyebrow">READING · ${esc(s.today ?? "")}</div>
+    ${behind(s) ? `<button class="due" ${act({ type: "reload" })}>The app has been updated since this page loaded. Reload to get the new version.<span class="k">R</span></button>` : ""}
     ${st.quarantined.length ? `<div class="banner warn">${st.quarantined.length} file(s) quarantined with merge-conflict markers: ${st.quarantined.map(esc).join(", ")}. Resolve in git before they rejoin the queue.</div>` : ""}
     ${s.saved ? `<button class="due" ${act({ type: "resumeSession" })}>Resume your unfinished session — ${s.saved.decisions.length} decided, not yet written.<span class="k">c</span></button>` : ""}
     ${agingActive ? `<div class="banner">${st.aging.length} item${st.aging.length > 1 ? "s" : ""} aged out under the 14/30 active-day rule.</div>` : ""}
@@ -1241,6 +1254,9 @@ function guideView() {
       until it's fixed in git.</li>
       <li><strong>The app won't load:</strong> it only answers over your private network, so check
       that NetBird is connected on this device. There is no offline mode.</li>
+      <li><strong>“The app has been updated”:</strong> a change shipped while this page was open, which
+      happens whenever the agent ships a reply. The home screen checks each time it loads. Tap the
+      row, or press <code>R</code>, to reload. An unfinished session is offered again afterwards.</li>
     </ul>
 
     <h2>Feedback, and the agent that answers it</h2>
@@ -1356,6 +1372,7 @@ if (typeof document !== "undefined") {
   let state = {
     ...initialState,
     saved: store.load(),
+    version: new URL(import.meta.url).searchParams.get("v") ?? "",
     today: new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }),
   };
 

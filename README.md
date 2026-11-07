@@ -55,6 +55,9 @@ by (e.g. `reading.mesh.example,100.64.0.1`) or it answers 403: `guard.ts` refuse
 unknown Host headers and cross-site writes, because any web page open on a device on the
 mesh can otherwise talk to it. Serve it over plain `http://` on the mesh and it can be
 added to the Home Screen on iOS; there is no service worker, so no offline use.
+A page left open after a rebuild notices on its next home load: the server stamps the
+files it serves with a hash of their content (`version.ts`) and the home screen offers a
+reload when the page it runs was stamped differently.
 
 On a server it runs from `deploy/compose.yaml`, after copying `deploy/.env.example` to
 `deploy/.env`. The repo's gitignored `.data/` holds `vault/` (a clone

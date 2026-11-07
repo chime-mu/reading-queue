@@ -4,7 +4,7 @@
 // vanishing after the first card).
 
 import { describe, expect, test } from "bun:test";
-import { initialState, update, view, keymapFor, sessionToSave, feedbackContext, PICK_KEYS } from "../public/app.js";
+import { initialState, update, view, keymapFor, sessionToSave, feedbackContext, behind, PICK_KEYS } from "../public/app.js";
 
 const ITEMS = [0, 1, 2].map((i) => ({
   file: `/v/source/item${i}.md`,
@@ -586,5 +586,41 @@ describe("feedback threads", () => {
     const s = step(t, { type: "feedbackFailed", text: "On cards", reply_to: THREADS[1].id });
     expect(s.prompt.then).toEqual({ type: "sendReply", reply_to: THREADS[1].id });
     expect(step(t, { type: "feedbackFailed", text: "x" }).prompt.then).toEqual({ type: "sendFeedback" });
+  });
+});
+
+describe("a page behind the server", () => {
+  const HOME = { counts: {}, aging: [], quarantined: [], git: { detail: "" }, streak: "" };
+  const home = (pageVersion: string, serverVersion?: string) =>
+    step({ ...initialState, version: pageVersion }, { type: "homeLoaded", data: { ...HOME, version: serverVersion } });
+
+  test("the same version shows nothing", () => {
+    const s = home("v1", "v1");
+    expect(behind(s)).toBe(false);
+    expect(view(s)).not.toContain("has been updated");
+    expect(keymapFor(s).some((b) => b.key === "R")).toBe(false);
+  });
+
+  test("a server without a version shows nothing", () => {
+    expect(behind(home("", undefined))).toBe(false);
+  });
+
+  test("a newer server shows the marker, a reload row and the R key", () => {
+    const s = home("v1", "v2");
+    expect(behind(s)).toBe(true);
+    expect(view(s)).toContain("The app has been updated since this page loaded");
+    expect(view(s).replace(/&quot;/g, '"')).toContain('{"type":"reload"}');
+    const r = keymapFor(s).find((b) => b.key === "R");
+    expect(r.action.type).toBe("reload");
+    expect(typeof update(s, r.action)[1]).toBe("function");
+  });
+
+  test("an unstamped page is behind any server that stamps", () => {
+    expect(behind(home("", "v2"))).toBe(true);
+  });
+
+  test("the guide explains the row", () => {
+    const g = step(home("v1", "v2"), { type: "showGuide" });
+    expect(view(g)).toContain("The app has been updated");
   });
 });
