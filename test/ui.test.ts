@@ -555,6 +555,17 @@ describe("feedback threads", () => {
     expect(typeof fx).toBe("function");
   });
 
+  test("the list offers a new note, and the key bar says what ! does", () => {
+    const list = step(home, { type: "threadsLoaded", data: THREADS });
+    expect(view(list)).toContain("Write a new note");
+    const row = view(list).match(/data-action="([^"]*)"[^>]*>Write a new note/)!;
+    const action = JSON.parse(row[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&"));
+    expect(action.type).toBe("openPrompt");
+    expect(action.then).toEqual({ type: "sendFeedback" });
+    expect(view(home)).toContain("new feedback");
+    expect(view(list)).toContain("new feedback");
+  });
+
   test("list, open, reply with the thread id, refresh in place, back", () => {
     const list = step(home, { type: "threadsLoaded", data: THREADS });
     expect(list.mode).toBe("threads");

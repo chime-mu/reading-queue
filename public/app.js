@@ -62,7 +62,7 @@ const yieldPrompt = {
 // so sending feedback leaves a session exactly where it was.
 const feedback = {
   key: "!",
-  label: "feedback",
+  label: "new feedback",
   action: {
     type: "openPrompt",
     label: "What isn't working, or what would you change?",
@@ -975,7 +975,8 @@ function threadsView(s) {
     .join("");
   return `
     <div class="eyebrow">FEEDBACK · ${s.threads.length} thread${s.threads.length === 1 ? "" : "s"}</div>
-    ${s.threads.length ? `<ul class="lib">${rows}</ul>` : `<p class="quiet">No notes yet. Press ! on any screen to write one; the agent answers here.</p>`}`;
+    <button class="due" ${act(feedback.action)}>Write a new note. The agent answers here, within the hour.<span class="k">!</span></button>
+    ${s.threads.length ? `<ul class="lib">${rows}</ul>` : `<p class="quiet">No notes yet.</p>`}`;
 }
 
 function threadView(s) {
@@ -1260,11 +1261,12 @@ function guideView() {
     </ul>
 
     <h2>Feedback, and the agent that answers it</h2>
-    <p>If something bothers you while you're using the app, press <kbd>!</kbd> <strong>feedback</strong>,
+    <p>If something bothers you while you're using the app, press <kbd>!</kbd> <strong>new feedback</strong>,
     which is available on nearly every screen, and say so in your own words. The screen and the item
     you're on are saved with it, and your session stays exactly where it was.</p>
     <p>Once an hour an agent reads every note that has no answer yet and replies in the same thread,
-    under <strong>Feedback</strong> on the home screen, with one of three outcomes:</p>
+    under <strong>Feedback</strong> on the home screen (the row in the list, not the key bar button), with
+    one of three outcomes:</p>
     <ul>
       <li><strong>shipped</strong>: it changed the app. The change is live when you read the reply.</li>
       <li><strong>declined</strong>: it won't change it, and says why.</li>
