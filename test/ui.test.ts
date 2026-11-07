@@ -635,3 +635,27 @@ describe("a page behind the server", () => {
     expect(view(g)).toContain("The app has been updated");
   });
 });
+
+describe("minor bindings: the quiet row on a phone", () => {
+  const classesOf = (html: string) => Object.fromEntries([...html.matchAll(/class="(keybtn[^"]*)" data-key="([^"]+)"/g)].map((m) => [m[2], m[1]]));
+
+  test("on a card the decisions are plain buttons; undo, lenses, model, feedback and end are minor", () => {
+    const c = classesOf(view(scanState()));
+    for (const k of ["s", "d", "f", "q", "y"]) expect(c[k]).toBe("keybtn");
+    for (const k of ["u", "?", "m", "!", "Escape"]) expect(c[k]).toBe("keybtn minor");
+  });
+
+  test("confirm is primary, leaving is minor, and the mint screen's escape stays a real button", () => {
+    let s = step(scanState(), { type: "stage", action: "scanned" });
+    s = step(s, { type: "endSession" });
+    expect(classesOf(view(s))).toMatchObject({ Enter: "keybtn primary", u: "keybtn minor", Escape: "keybtn minor" });
+    const mint = { ...initialState, mode: "mint", review: { caps: { thesis: 7, project: 3 }, activeCounts: { thesis: 1, project: 1 }, objects: [], orphans: [] } };
+    expect(classesOf(view(mint))).toMatchObject({ Enter: "keybtn primary", Escape: "keybtn" });
+  });
+
+  test("the bar's buttons are still exactly the labelled bindings, minor or not", () => {
+    const s = step(initialState, { type: "readLoaded", data: { items: ITEMS } });
+    const labelled = keymapFor(s).filter((b) => b.label && b.action).map((b) => b.key);
+    expect([...view(s).matchAll(/data-key="([^"]+)"/g)].map((m) => m[1])).toEqual(labelled);
+  });
+});

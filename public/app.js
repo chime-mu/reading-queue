@@ -63,6 +63,7 @@ const yieldPrompt = {
 const feedback = {
   key: "!",
   label: "new feedback",
+  minor: true,
   action: {
     type: "openPrompt",
     label: "What isn't working, or what would you change?",
@@ -536,7 +537,9 @@ function nextOrphan(s) {
 // ---------------------------------------------------------------- keymaps
 // One table per state; consumed by BOTH the dispatcher and the keybar.
 // `action` may be a plain object or (state, domRead) => action, where domRead
-// gives the boundary controlled access to input values.
+// gives the boundary controlled access to input values. `minor` marks the
+// secondary bindings (undo, back, feedback…): on a phone they are drawn as a
+// quiet row beneath the main buttons.
 
 export function keymapFor(s) {
   if (s.prompt) {
@@ -587,30 +590,30 @@ export function keymapFor(s) {
       return [
         { key: "g", label: "user guide", action: { type: "showGuide" } },
         feedback,
-        { key: "Escape", label: "back", action: { type: "closeModel" } },
+        { key: "Escape", minor: true, label: "back", action: { type: "closeModel" } },
       ];
     case "guide":
       return [
         { key: "m", label: "the model", action: { type: "showModel" } },
         feedback,
-        { key: "Escape", label: "back", action: { type: "closeModel" } },
+        { key: "Escape", minor: true, label: "back", action: { type: "closeModel" } },
       ];
     case "threads":
       return [
         ...s.threads.slice(0, PICK_KEYS.length).map((_, i) => ({ key: PICK_KEYS[i], hidden: true, action: { type: "openThread", index: i } })),
         feedback,
-        { key: "Escape", label: "home", action: { type: "loadHome" } },
+        { key: "Escape", minor: true, label: "home", action: { type: "loadHome" } },
       ];
     case "thread":
       return [
         { key: "r", label: "reply", action: { type: "replyThread" } },
-        { key: "Escape", label: "back", action: { type: "threadBack" } },
+        { key: "Escape", minor: true, label: "back", action: { type: "threadBack" } },
       ];
     case "library":
       return [
         { key: "Enter", label: "search", action: { type: "libSearch" } },
         feedback,
-        { key: "Escape", label: "home", action: { type: "loadHome" } },
+        { key: "Escape", minor: true, label: "home", action: { type: "loadHome" } },
       ];
     case "libitem": {
       // Only what the status model allows from here (TRANSITIONS in config.ts).
@@ -625,7 +628,7 @@ export function keymapFor(s) {
         ...moves,
         { key: "o", hidden: true, action: { type: "openSource" } },
         feedback,
-        { key: "Escape", label: "back", action: { type: "libBack" } },
+        { key: "Escape", minor: true, label: "back", action: { type: "libBack" } },
       ];
     }
     case "neterror":
@@ -634,7 +637,7 @@ export function keymapFor(s) {
       return [
         { key: "Enter", label: "accept all", action: { type: "acceptAging" } },
         feedback,
-        { key: "Escape", label: "back", action: { type: "loadHome" } },
+        { key: "Escape", minor: true, label: "back", action: { type: "loadHome" } },
       ];
     case "card": {
       const backlog = s.task === "backlog";
@@ -647,38 +650,39 @@ export function keymapFor(s) {
         { key: "q", label: backlog ? "rescue to queue" : "queue", action: queuePrompt },
         { key: "y", label: backlog ? "rescue + yield" : "yield", action: yieldPrompt },
         { key: "o", hidden: true, action: { type: "openSource" } },
-        { key: "u", label: "undo", action: { type: "unstage" } },
-        { key: "?", label: s.showTests ? "hide lenses" : "show lenses", action: { type: "toggleTests" } },
-        { key: "m", label: "model", action: { type: "showModel" } },
+        { key: "u", minor: true, label: "undo", action: { type: "unstage" } },
+        { key: "?", minor: true, label: s.showTests ? "hide lenses" : "show lenses", action: { type: "toggleTests" } },
+        { key: "m", minor: true, label: "model", action: { type: "showModel" } },
         { key: "g", hidden: true, action: { type: "showGuide" } },
         feedback,
-        { key: "Escape", label: "end", action: { type: "endSession" } },
+        { key: "Escape", minor: true, label: "end", action: { type: "endSession" } },
       ];
     }
     case "end":
       return [
         { key: "Enter", label: "commit", action: { type: "commit" } },
-        { key: "u", label: "remove last", action: { type: "unstage" } },
+        { key: "u", minor: true, label: "remove last", action: { type: "unstage" } },
         feedback,
         s.task === "library"
-          ? { key: "Escape", label: "cancel", action: { type: "libBack" } }
+          ? { key: "Escape", minor: true, label: "cancel", action: { type: "libBack" } }
           : {
               key: "Escape",
+              minor: true,
               label: s.idx < s.items.length ? "back to scanning" : "discard & home",
               action: s.idx < s.items.length ? { type: "resumeCards" } : { type: "loadHome" },
             },
       ];
     case "readpick":
       return [
-        { key: "j", label: "down", action: { type: "readSel", delta: 1 } },
+        { key: "j", minor: true, label: "down", action: { type: "readSel", delta: 1 } },
         { key: "ArrowDown", hidden: true, action: { type: "readSel", delta: 1 } },
-        { key: "k", label: "up", action: { type: "readSel", delta: -1 } },
+        { key: "k", minor: true, label: "up", action: { type: "readSel", delta: -1 } },
         { key: "ArrowUp", hidden: true, action: { type: "readSel", delta: -1 } },
         { key: "Enter", label: "open", action: { type: "readOpen" } },
-        { key: "m", label: "model", action: { type: "showModel" } },
+        { key: "m", minor: true, label: "model", action: { type: "showModel" } },
         { key: "g", hidden: true, action: { type: "showGuide" } },
         feedback,
-        { key: "Escape", label: "home", action: { type: "loadHome" } },
+        { key: "Escape", minor: true, label: "home", action: { type: "loadHome" } },
       ];
     case "readitem":
       return [
@@ -695,7 +699,7 @@ export function keymapFor(s) {
         },
         { key: "d", label: "drop after reading", action: { type: "dropAfterReading" } },
         feedback,
-        { key: "Escape", label: "back", action: { type: "readBack" } },
+        { key: "Escape", minor: true, label: "back", action: { type: "readBack" } },
       ];
     case "review":
       return [
@@ -703,7 +707,7 @@ export function keymapFor(s) {
         { key: "x", label: "close", action: { type: "verdict", action: "close" } },
         { key: "k", label: "kill", action: { type: "verdict", action: "kill" } },
         feedback,
-        { key: "Escape", label: "end review", action: { type: "loadHome" } },
+        { key: "Escape", minor: true, label: "end review", action: { type: "loadHome" } },
       ];
     case "orphan":
       return [
@@ -720,7 +724,7 @@ export function keymapFor(s) {
         },
         { key: "i", label: "return to inbox", action: { type: "orphanReturn" } },
         feedback,
-        { key: "Escape", label: "skip to minting", action: { type: "toMint" } },
+        { key: "Escape", minor: true, label: "skip to minting", action: { type: "toMint" } },
       ];
     case "mint":
       return [
@@ -759,7 +763,7 @@ const keybar = (bindings) =>
     .map((b) => {
       const cap = `<kbd>${esc(b.key === "Escape" ? "esc" : b.key === "Enter" ? "enter" : b.key)}</kbd>`;
       return b.action
-        ? `<button type="button" class="keybtn${b.key === "Enter" ? " primary" : ""}" data-key="${esc(b.key)}">${cap} ${esc(b.label)}</button>`
+        ? `<button type="button" class="keybtn${b.key === "Enter" ? " primary" : ""}${b.minor ? " minor" : ""}" data-key="${esc(b.key)}">${cap} ${esc(b.label)}</button>`
         : `<span class="keyhint">${cap} ${esc(b.label)}</span>`;
     })
     .join("")}</div>`;
@@ -1140,7 +1144,8 @@ function guideView() {
     </ul>
     <p>The home screen shows what's due. A dimmed row just means nothing is pressing, and you
     can still open it. On a keyboard, every action has the key shown beside it. On a touch
-    screen, use the buttons at the bottom.</p>
+    screen, use the buttons at the bottom: the main actions are buttons, and the quieter words
+    beneath them are the less common ones, such as undo, back and feedback.</p>
 
     <h2>Scan</h2>
     <p>You get one card at a time. Decide from the summary:</p>
@@ -1407,6 +1412,10 @@ if (typeof document !== "undefined") {
     lastPrompt = state.prompt;
     app.innerHTML = view(state);
     if (typed !== undefined) document.getElementById("prompt-input").value = typed;
+    // The bar is fixed and wraps to as many rows as the screen needs; the page
+    // pads its bottom by the measured height so the last line is never under it.
+    const bar = app.querySelector(":scope > .keybar");
+    if (bar) document.documentElement.style.setProperty("--barh", `${bar.offsetHeight}px`);
     app.querySelectorAll("[data-action]").forEach((el) =>
       el.addEventListener("click", () => dispatch(JSON.parse(el.dataset.action))),
     );
