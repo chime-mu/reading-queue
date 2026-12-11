@@ -73,7 +73,20 @@ async function evaluate(w: string, js: string): Promise<any> {
 const META_JS = `() => {
   for (const b of document.querySelectorAll('button')) if (/^(…more|Show more|See more)$/i.test(b.innerText.trim())) b.click();
   const isNote = /\\/note\\/[cp]-/.test(location.pathname) && !document.querySelector('.available-content');
-  const art = isNote ? [...document.querySelectorAll('a[href*="/p/"]')].find(a => a.innerText.trim()) : null;
+  // A c- note's attached post sits next to the note body; the first /p/ link on the page is often
+  // a sidebar recommendation. Look near the body (found by the note text in the title) first.
+  const pick = (root) => [...root.querySelectorAll('a[href*="/p/"]')].find(a => a.innerText.trim());
+  let art = null;
+  if (isNote) {
+    const norm = (s) => (s || '').replace(/\\s+/g, ' ').trim();
+    const m = /\\/note\\/c-/.test(location.pathname) && document.title.match(/^.*?\\(@[^)]+\\): "(.+)$/s);
+    const prefix = m ? norm(m[1]).replace(/"$/, '').replace(/…$/, '').slice(0, 40) : '';
+    const body = prefix && [...document.querySelectorAll('div, p')].filter(e => norm(e.innerText).startsWith(prefix))
+      .reduce((a, b) => (!a || b.innerText.length > a.innerText.length ? b : a), null);
+    // the attached card is at most two levels up from the body; level 3 already holds the sidebar
+    if (body) { let c = body; for (let i = 0; i < 3 && c && !art; i++) { art = pick(c); c = c.parentElement; } }
+    else art = pick(document);
+  }
   const p = window._preloads;
   return JSON.stringify({
     finalUrl: location.href.split('?')[0],
@@ -85,6 +98,36 @@ const META_JS = `() => {
     byline: [...document.querySelectorAll('a[href*="/@"], [rel="author"], .author-name, [class*="byline"] a')].map(a => a.innerText.trim()).filter(t => t && t.length < 60).slice(0, 3),
     attachedArticle: art ? art.getAttribute('href').split('?')[0] : '',
   });
+}`;
+
+// agweb's `text` picks the wrong block on two kinds of page: a Substack note view (it returns a
+// recommended post from the sidebar) and an X status page (it returns the top of the thread,
+// not the requested post). For those, read the item's own element. Returns "" elsewhere, or
+// when the element is not found, and the crawl keeps `text`.
+const ITEM_TEXT_JS = `() => {
+  const norm = (s) => (s || '').replace(/\\s+/g, ' ').trim();
+  if (/\\/note\\/[cp]-/.test(location.pathname) && !document.querySelector('.available-content')) {
+    const m = document.title.match(/^(.*?\\(@[^)]+\\)): "(.+)$/s);
+    // a p- note view is the post's title and comments: no note text of its own
+    if (!m) return /\\/note\\/p-/.test(location.pathname) ? '# ' + document.title + '\\n\\n(note view of a post: no note text; crawl attachedArticle)' : '';
+    const prefix = norm(m[2]).replace(/"$/, '').replace(/…$/, '').slice(0, 40);
+    const els = prefix ? [...document.querySelectorAll('div, p')].filter((e) => norm(e.innerText).startsWith(prefix)) : [];
+    // the page's \`text\` is never the note here, so fall back to the (possibly cut) note text in the title
+    if (!els.length) return '# ' + m[1] + '\\n\\n' + m[2].replace(/"$/, '') + '\\n\\n(note body not found on the page; text from the page title)';
+    const body = els.reduce((a, b) => (b.innerText.length > a.innerText.length ? b : a)).innerText.trim();
+    return '# ' + m[1] + '\\n\\n' + body;
+  }
+  const id = location.hostname.endsWith('x.com') && location.pathname.match(/^\\/([^/]+)\\/status\\/(\\d+)/);
+  if (id) {
+    const arts = [...document.querySelectorAll('article')];
+    const i = arts.findIndex((a) => a.querySelector('a[href$="/status/' + id[2] + '"]'));
+    if (i < 0) return '';
+    // the post itself (with what it quotes), then the author's own replies further down the thread
+    const own = (a) => [...a.querySelectorAll('a[href*="/status/"]')].some((l) => l.getAttribute('href').toLowerCase().startsWith('/' + id[1].toLowerCase() + '/status/'));
+    const parts = [arts[i], ...arts.slice(i + 1).filter(own)].map((a) => a.innerText.trim());
+    return '# ' + document.title.replace(/^\\(\\d+\\)\\s*/, '').split(':')[0] + '\\n\\n' + parts.join('\\n\\n-----\\n\\n');
+  }
+  return '';
 }`;
 
 async function crawl(work: string, from: number, to: number) {
@@ -102,8 +145,9 @@ async function crawl(work: string, from: number, to: number) {
       await load(w, it.target || it.url);
       Object.assign(meta, await evaluate(w, META_JS));
       await ag(w, "wait", "1000");
-      let text = cleanText(await ag(w, "text"));
-      if (text.length < 400) text = cleanText(await ag(w, "text", "--all"));
+      const own = String(await evaluate(w, ITEM_TEXT_JS).catch(() => ""));
+      let text = own || cleanText(await ag(w, "text"));
+      if (text.length < 400 && !own) text = cleanText(await ag(w, "text", "--all"));
       meta.chars = text.length;
       await Bun.write(`${work}/${it.n}.txt`, text);
     } catch (e) {
