@@ -1,35 +1,48 @@
 #!/usr/bin/env python3
 """Generate the "Reading capture" Shortcut as a signed .shortcut file and open it for import.
 
-    READING_CAPTURE_URL=http://<app host>:4321 python3 tools/reading-capture-shortcut.py
-    python3 tools/reading-capture-shortcut.py --url http://<app host>:4321 [--name "Reading capture"] [--out dir]
+    python3 tools/reading-capture-shortcut.py --app http://<app on the mesh>:4321 [--name ...] [--out dir]
 
-Share-sheet shortcut: POSTs {"url": <links>, "device": <Device Name>} to <url>/api/capture on
-the reading app and shows the app's answer ("Saved …" / "Not saved: …") as a notification.
-The app's address is never in this file (the repo is public): pass it in.
+Asks the app (over the mesh) for its capture key and public capture URL, then builds a
+share-sheet shortcut that POSTs {"url", "device", "key"} to <public url>/api/capture and shows
+the app's answer ("Saved …" / "Not saved: …") as a notification. The public URL works without
+NetBird; with no public URL the app's mesh address is used. Neither the address nor the key is
+in this file (the repo is public), and the .shortcut file holds the key: don't share it.
+--url/--key override what the app says (for testing against a local server).
 
 Every action input is a WFTextTokenString template on purpose: bare attachments and implicit
 previous-output chaining are silently ignored by Shortcuts when importing generated files
-(macOS/iOS 26).
+(macOS/iOS 26). The body type is spelled "Json"; "JSON" sends no body.
 
 Before 2026-12 this Shortcut appended to capture-<device>.txt in iCloud Drive; that wrote a
 file on every share and asked for permission each time. The processor still reads those files.
 """
 import argparse
+import json
+import urllib.request
 import os
 import plistlib
 import subprocess
 import uuid
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--url", default=os.environ.get("READING_CAPTURE_URL", ""))
+ap.add_argument("--app", default=os.environ.get("READING_CAPTURE_URL", ""), help="the app on the mesh")
+ap.add_argument("--url", default="", help="capture base URL (default: the app's public URL)")
+ap.add_argument("--key", default="", help="capture key (default: asked from the app)")
 ap.add_argument("--name", default="Reading capture")
 ap.add_argument("--out", default=os.path.expanduser("~/Downloads"))
 ap.add_argument("--debug", action="store_true", help="end with an output of what was sent and the answer, for `shortcuts run --output-path`")
 args = ap.parse_args()
-if not args.url.startswith("http"):
-    ap.error("give the reading app's base URL with --url or READING_CAPTURE_URL")
-endpoint = args.url.rstrip("/") + "/api/capture"
+base, key = args.url, args.key
+if not (base and key):
+    if not args.app.startswith("http"):
+        ap.error("give the app's mesh address with --app (or READING_CAPTURE_URL), or both --url and --key")
+    with urllib.request.urlopen(args.app.rstrip("/") + "/api/capture-key", timeout=10) as r:
+        info = json.load(r)
+    base = base or info.get("publicUrl") or args.app
+    key = key or info["key"]
+endpoint = base.rstrip("/") + "/api/capture"
+print(f"shortcut posts to {endpoint}")
 
 U = lambda: str(uuid.uuid4()).upper()
 u_dev, u_urls, u_resp, u_msg = U(), U(), U(), U()
@@ -69,6 +82,7 @@ actions = [
          "WFJSONValues": {"Value": {"WFDictionaryFieldValueItems": [
              field("url", [out(u_urls, "URLs")]),
              field("device", [out(u_dev, "Device Name")]),
+             field("key", [key]),
          ]}, "WFSerializationType": "WFDictionaryFieldValue"},
          "ShowHeaders": False,
      }},

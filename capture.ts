@@ -4,7 +4,7 @@
 // the Mac pulls them with GET /api/captures. Nothing here touches the vault.
 
 import { appendFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { APP_DIR } from "./config";
 import { parseCaptureFile, type Capture } from "./process";
 
@@ -77,10 +77,61 @@ export async function captureKey(dir = APP_DIR): Promise<string> {
   return k;
 }
 
-/** Requests with an Origin come from a browser page and must carry the key. Requests without
- *  one (the Shortcut, curl) cannot come from a web page; guard.ts already checked the host. */
+export function keyMatches(body: unknown, key: string): boolean {
+  const k = (body as Record<string, unknown> | null)?.key;
+  if (typeof k !== "string" || !key) return false;
+  const a = Buffer.from(k), b = Buffer.from(key);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/** On the mesh: requests with an Origin come from a browser page and must carry the key.
+ *  Requests without one (curl, an old Shortcut) cannot come from a web page; guard.ts already
+ *  checked the host. */
 export function captureAllowed(req: Request, body: unknown, key: string): boolean {
   if (req.headers.get("origin") === null) return true;
-  const k = (body as Record<string, unknown> | null)?.key;
-  return typeof k === "string" && k === key;
+  return keyMatches(body, key);
+}
+
+export const PUBLIC_BODY_MAX = 16 * 1024;
+
+/** `message` is what the Shortcut shows as its notification, success or not. */
+const fail = (error: string, status: number) => Response.json({ error, message: `Not saved: ${error}` }, { status });
+
+export async function saveCapture(body: unknown, dir?: string): Promise<Response> {
+  const c = parseCapture(body);
+  if (!c) return fail("no http(s) link in what was shared", 400);
+  const lines = await appendCapture(c, dir);
+  const message = c.urls.length === 1 ? `Saved ${c.urls[0]}` : `Saved ${c.urls.length} links`;
+  return Response.json({ ok: true, saved: c.urls.length, lines, message });
+}
+
+export async function readJsonCapped(req: Request): Promise<unknown> {
+  const text = await req.text();
+  if (text.length > PUBLIC_BODY_MAX) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+/** The public (internet-facing, via Caddy) listener. It knows exactly two things: the capture
+ *  page and POST api/capture, and the POST always needs the key, whoever sends it. Paths are
+ *  matched on their tail so Caddy may mount it under any prefix. Nothing else of the app (no
+ *  library, no captures list, no key) is reachable here. */
+export function publicCaptureHandler(opts: { key: () => Promise<string>; page: string; dir?: string }) {
+  return async (req: Request): Promise<Response> => {
+    const path = new URL(req.url).pathname;
+    if (req.method === "GET" && /\/capture$/.test(path)) {
+      return new Response(Bun.file(opts.page), {
+        headers: { "content-type": "text/html; charset=utf-8", "referrer-policy": "no-referrer", "cache-control": "no-store" },
+      });
+    }
+    if (req.method === "POST" && /\/api\/capture$/.test(path)) {
+      const body = await readJsonCapped(req);
+      if (!keyMatches(body, await opts.key())) return fail("wrong or missing key", 403);
+      return saveCapture(body, opts.dir);
+    }
+    return new Response("not found", { status: 404 });
+  };
 }

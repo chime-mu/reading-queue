@@ -15,6 +15,10 @@ export const CAPTURE_DIR =
 /** The reading app's base URL (on the mesh). When set, the processor also pulls the links
  *  captured through the app (Shortcut, bookmarklet) from `<url>/api/captures`. */
 export const CAPTURE_URL = process.env.READING_CAPTURE_URL ?? "";
+/** Capture-only listener for use without the mesh (phones drop NetBird). It binds loopback;
+ *  Caddy on the host serves it over HTTPS at READING_PUBLIC_URL. Unset port = off. */
+export const PUBLIC_PORT = Number(process.env.READING_PUBLIC_PORT ?? 0);
+export const PUBLIC_URL = (process.env.READING_PUBLIC_URL ?? "").replace(/\/$/, "");
 export const APP_DIR = process.env.READING_APP_DIR ?? `${homedir()}/.reading-queue`;
 export const PORT = Number(process.env.READING_PORT ?? 4321);
 /** Address to listen on. The app has no login, so it is never a public address. */
