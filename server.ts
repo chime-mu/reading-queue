@@ -7,7 +7,6 @@ import {
   ALLOWED_HOSTS,
   HOST,
   PORT,
-  PUBLIC_PORT,
   PUBLIC_URL,
   SCAN_CAP,
   BACKLOG_CHUNK,
@@ -25,7 +24,7 @@ import { setCompassField } from "./writer";
 import { journal, logRun, readRunLog, lastUndoSession, recordUndo } from "./journal";
 import { pullRebase, commitAndPush } from "./git";
 import { appendFeedback, parseFeedback, loadThreads, reportAppProblem } from "./feedback";
-import { captureAllowed, captureKey, publicCaptureHandler, readAppCaptures, saveCapture, PUBLIC_BODY_MAX } from "./capture";
+import { captureAllowed, captureKey, readAppCaptures, saveCapture } from "./capture";
 
 function todayISO(): string {
   const d = new Date();
@@ -436,13 +435,3 @@ const server = Bun.serve({
 
 console.log(`reading-queue on http://${HOST}:${server.port} (vault: ${VAULT})`);
 
-if (PUBLIC_PORT) {
-  // Loopback only: Caddy terminates TLS and forwards. Never bind this beyond 127.0.0.1.
-  const pub = Bun.serve({
-    hostname: "127.0.0.1",
-    port: PUBLIC_PORT,
-    maxRequestBodySize: PUBLIC_BODY_MAX,
-    fetch: publicCaptureHandler({ key: () => captureKey(), page: `${import.meta.dir}/public/capture.html` }),
-  });
-  console.log(`capture-only listener on http://127.0.0.1:${pub.port} (public as ${PUBLIC_URL || "?"})`);
-}
