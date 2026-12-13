@@ -12,6 +12,9 @@ export const JOURNALS_DIR = `${VAULT}/journals`;
 export const CAPTURE_DIR =
   process.env.READING_CAPTURE_DIR ??
   `${homedir()}/Library/Mobile Documents/iCloud~is~workflow~my~workflows/Documents`;
+/** The reading app's base URL (on the mesh). When set, the processor also pulls the links
+ *  captured through the app (Shortcut, bookmarklet) from `<url>/api/captures`. */
+export const CAPTURE_URL = process.env.READING_CAPTURE_URL ?? "";
 export const APP_DIR = process.env.READING_APP_DIR ?? `${homedir()}/.reading-queue`;
 export const PORT = Number(process.env.READING_PORT ?? 4321);
 /** Address to listen on. The app has no login, so it is never a public address. */

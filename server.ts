@@ -22,6 +22,7 @@ import { setCompassField } from "./writer";
 import { journal, logRun, readRunLog, lastUndoSession, recordUndo } from "./journal";
 import { pullRebase, commitAndPush } from "./git";
 import { appendFeedback, parseFeedback } from "./feedback";
+import { appendCapture, captureAllowed, captureKey, parseCapture, readAppCaptures } from "./capture";
 
 function todayISO(): string {
   const d = new Date();
@@ -207,6 +208,25 @@ const routes: Record<string, (req: Request) => Promise<Response>> = {
     const { id } = await appendFeedback(fb);
     return Response.json({ ok: true, id });
   },
+
+  // Links from the share-sheet Shortcut and the bookmarklet; the processor on the Mac reads them back.
+  "POST /api/capture": async (req) => {
+    const body = await req.json().catch(() => null);
+    // `message` is what the Shortcut shows as its notification, success or not.
+    const fail = (error: string, status: number) => Response.json({ error, message: `Not saved: ${error}` }, { status });
+    if (!captureAllowed(req, body, await captureKey())) return fail("wrong or missing key", 403);
+    const c = parseCapture(body);
+    if (!c) return fail("no http(s) link in what was shared", 400);
+    const lines = await appendCapture(c);
+    const message = c.urls.length === 1 ? `Saved ${c.urls[0]}` : `Saved ${c.urls.length} links`;
+    return Response.json({ ok: true, saved: c.urls.length, lines, message });
+  },
+
+  "GET /api/captures": async () => Response.json({ captures: await readAppCaptures() }),
+
+  "GET /api/capture-key": async () => Response.json({ key: await captureKey() }),
+
+  "GET /capture": async () => new Response(Bun.file(`${import.meta.dir}/public/capture.html`)),
 
   "POST /api/commit": async (req) => {
     const { task, decisions } = (await req.json()) as { task: string; decisions: Decision[] };
