@@ -17,8 +17,7 @@ services:
       READING_HOST: ${READING_HOST:?set in deploy/.env}
       READING_PORT: "4321"
       READING_ALLOWED_HOSTS: ${READING_ALLOWED_HOSTS:?set in deploy/.env}
-      # Capture-only listener on 127.0.0.1 for Caddy to serve over HTTPS (empty = off).
-      READING_PUBLIC_PORT: ${READING_PUBLIC_PORT:-}
+      # Where the capture container is reachable from outside (for the bookmarklet and Shortcut).
       READING_PUBLIC_URL: ${READING_PUBLIC_URL:-}
       READING_VAULT: /vault
       READING_APP_DIR: /state
@@ -32,3 +31,33 @@ services:
       - ../.data/vault:/vault
       - ../.data/state:/state
       - ../.data/key:/key:ro
+
+  # Capture-only listener (capture-server.ts): the one part reachable without the mesh. It joins
+  # the reverse proxy's Docker network and publishes no port; the proxy serves it over HTTPS.
+  # Needs READING_PROXY_NETWORK in deploy/.env; leave it out with `docker compose up -d app`.
+  capture:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    command: ["bun", "capture-server.ts"]
+    restart: always
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    environment:
+      READING_PUBLIC_HOST: 0.0.0.0
+      READING_PUBLIC_PORT: "4325"
+      READING_APP_DIR: /state
+      TZ: Europe/Copenhagen
+    volumes:
+      - ../.data/state:/state
+    networks:
+      proxy:
+        aliases: [reading-capture]
+
+networks:
+  proxy:
+    external: true
+    name: ${READING_PROXY_NETWORK:-reading-proxy}

@@ -12,11 +12,12 @@ by the processor (`/process`, below):
   name, and shows the app's answer as a notification. iOS asks once to connect to the app.
 - **Browser:** open `/capture` on the app and drag the "+ Reading" bookmarklet to the bar. It
   carries a key kept in `$READING_APP_DIR/capture-key`, so other sites cannot add links.
-- **Without NetBird:** set `READING_PUBLIC_PORT` and `READING_PUBLIC_URL` (deploy/.env). The app
-  then also listens on `127.0.0.1:<port>` for capture only (the page and `POST api/capture`,
-  key always required, 16 KB bodies) and Caddy serves that over HTTPS. The Shortcut and the
-  bookmarklet use the public URL; the rest of the app stays on the mesh. Replacing the key
-  (delete `capture-key`, restart) retires old Shortcuts and bookmarks.
+- **Without NetBird:** `capture-server.ts` is a capture-only listener (the page and
+  `POST api/capture`, key always required, 16 KB bodies, nothing else of the app). In deploy it
+  is the `capture` container on the reverse proxy's Docker network, served over HTTPS at
+  `READING_PUBLIC_URL` (see `deploy/.env.example`). The Shortcut and the bookmarklet use that
+  URL; the rest of the app stays on the mesh. Replacing the key (delete `capture-key`, restart
+  both containers) retires old Shortcuts and bookmarks.
 - The app stores them as `YYYY-MM-DD HH.mm <url>` lines in `$READING_APP_DIR/captures/` and
   serves them at `GET /api/captures`. The processor pulls them when `READING_CAPTURE_URL` is set.
 
