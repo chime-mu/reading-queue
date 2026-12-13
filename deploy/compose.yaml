@@ -17,6 +17,9 @@ services:
       READING_HOST: ${READING_HOST:?set in deploy/.env}
       READING_PORT: "4321"
       READING_ALLOWED_HOSTS: ${READING_ALLOWED_HOSTS:?set in deploy/.env}
+      # Capture-only listener on 127.0.0.1 for Caddy to serve over HTTPS (empty = off).
+      READING_PUBLIC_PORT: ${READING_PUBLIC_PORT:-}
+      READING_PUBLIC_URL: ${READING_PUBLIC_URL:-}
       READING_VAULT: /vault
       READING_APP_DIR: /state
       TZ: Europe/Copenhagen

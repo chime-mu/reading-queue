@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="referrer" content="no-referrer" />
+<title>Reading capture</title>
+<style>
+  :root { color-scheme: dark light; }
+  body { font: 16px/1.5 -apple-system, system-ui, sans-serif; margin: 0; padding: 24px; background: #1b1712; color: #eee6da; }
+  @media (prefers-color-scheme: light) { body { background: #faf7f2; color: #1b1712; } }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  .url { font-size: 13px; opacity: .7; word-break: break-all; }
+  .ok { color: #7fbf7f; } .err { color: #e08a7a; }
+  a.bm { display: inline-block; padding: 8px 14px; border: 1px solid currentColor; border-radius: 8px; text-decoration: none; color: inherit; font-weight: 600; }
+  main { max-width: 560px; }
+  li { margin: 6px 0; }
+</style>
+</head>
+<body>
+<main id="m"></main>
+<script>
+const m = document.getElementById("m");
+const p = new URLSearchParams(location.search);
+const url = p.get("url");
+// Drop the key from the address bar and history as soon as it is read.
+if (p.has("k")) history.replaceState(null, "", location.pathname);
+
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+
+async function save() {
+  m.append(el("h1", "", "Saving…"), el("p", "url", url));
+  try {
+    const r = await fetch("api/capture", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ url, device: "browser", key: p.get("k") || "" }),
+    });
+    const j = await r.json().catch(() => ({}));
+    m.firstChild.textContent = r.ok ? "Saved" : "Not saved";
+    m.firstChild.className = r.ok ? "ok" : "err";
+    if (!r.ok) {
+      m.append(el("p", "", j.error || `HTTP ${r.status}`));
+      if (r.status === 403) m.append(el("p", "", "The bookmark is out of date. Open /capture on the reading app (over NetBird) and drag the new one to the bar."));
+      return;
+    }
+    setTimeout(() => window.close(), 900);
+  } catch (e) {
+    m.firstChild.textContent = "Not saved";
+    m.firstChild.className = "err";
+    m.append(el("p", "", "The reading app did not answer."));
+  }
+}
+
+async function setup() {
+  const { key, publicUrl } = await (await fetch("/api/capture-key")).json();
+  // The public address works without NetBird; the mesh address is the fallback.
+  const target = `${publicUrl || location.origin}/capture?k=${key}&url=`;
+  const code = `javascript:(()=>{window.open(${JSON.stringify(target)}+encodeURIComponent(location.href),"rq-capture","width=380,height=220")})()`;
+  m.append(el("h1", "", "Capture from the browser"));
+  const ol = el("ol");
+  const li1 = el("li", "", "Drag this to the bookmarks bar: ");
+  const a = el("a", "bm", "+ Reading");
+  a.href = code;
+  a.addEventListener("click", (e) => { e.preventDefault(); });
+  li1.append(a);
+  ol.append(li1,
+    el("li", "", "On any page, click it. A small window says Saved and closes; the link goes to the next /process run."),
+    el("li", "", "On LinkedIn or X, open the post itself first (click its timestamp), so the link points to the post and not the feed."));
+  m.append(ol, el("p", "url", "The bookmark holds a key that only this app knows, so other sites cannot add links. Keep it to yourself."));
+}
+
+url ? save() : setup();
+</script>
+</body>
+</html>

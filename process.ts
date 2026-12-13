@@ -6,6 +6,7 @@
 // page must look like, and how a run is recorded.
 //
 //   bun process.ts worklist [--limit N] [--out file.json]   new captures, oldest first
+//                                                           (capture files + the app's captures)
 //   bun process.ts lookup <url>                             page that already has this URL, if any
 //   bun process.ts check <page.md> ...                      validate finished pages against SPEC
 //   bun process.ts record <rows.json> --note "..."          ledger + run-log rows, commit, push
@@ -14,7 +15,7 @@
 
 import { readdir, appendFile } from "node:fs/promises";
 import { basename } from "node:path";
-import { CAPTURE_DIR, JOURNALS_DIR, PROCESSED, SOURCE_DIR, VAULT } from "./config";
+import { CAPTURE_DIR, CAPTURE_URL, JOURNALS_DIR, PROCESSED, SOURCE_DIR, VAULT } from "./config";
 import { logRun } from "./journal";
 import { commitAndPush } from "./git";
 import { parseFrontmatter, unquote } from "./writer";
@@ -54,7 +55,7 @@ export interface Capture {
   date: string; // YYYY-MM-DD
   time: string; // HH.MM
   url: string; // as captured (trimmed)
-  origin: string; // "capture:<device>" | "journal:<YYYY_MM_DD>"
+  origin: string; // "capture:<device>" | "app:<device>" | "journal:<YYYY_MM_DD>"
 }
 
 const CAPTURE_LINE = /^(\d{4}-\d{2}-\d{2}) (\d{2})[.:](\d{2}) (\S+)\s*$/;
@@ -106,6 +107,23 @@ export async function readCaptureFiles(dir = CAPTURE_DIR): Promise<Capture[]> {
     out.push(...parseCaptureFile(await Bun.file(`${dir}/${n}`).text(), device));
   }
   return out;
+}
+
+/** Links captured through the reading app. Unset URL = not used. An app that does not answer
+ *  fails the run: "0 new" must never mean "could not ask". */
+export async function fetchAppCaptures(base = CAPTURE_URL, fetcher: typeof fetch = fetch): Promise<Capture[]> {
+  if (!base) return [];
+  const url = `${base.replace(/\/$/, "")}/api/captures`;
+  let res: Response;
+  try {
+    res = await fetcher(url, { signal: AbortSignal.timeout(10_000) });
+  } catch (e) {
+    throw new Error(`cannot reach the reading app at ${url}: ${(e as Error).message}. Is NetBird up on this Mac?`);
+  }
+  if (!res.ok) throw new Error(`the reading app answered ${res.status} at ${url}`);
+  const { captures } = (await res.json()) as { captures: Capture[] };
+  if (!Array.isArray(captures)) throw new Error(`unexpected answer from ${url}`);
+  return captures.filter((c) => c && /^\d{4}-\d{2}-\d{2}$/.test(c.date) && /^\d{2}\.\d{2}$/.test(c.time) && /^https?:\/\//.test(c.url));
 }
 
 export async function readJournals(dir = JOURNALS_DIR): Promise<Capture[]> {
@@ -191,7 +209,7 @@ export interface WorkItem extends Capture {
 }
 
 export async function worklist(opts: { limit?: number; resolve?: boolean } = {}): Promise<WorkItem[]> {
-  const captures = [...(await readCaptureFiles()), ...(await readJournals())];
+  const captures = [...(await readCaptureFiles()), ...(await fetchAppCaptures()), ...(await readJournals())];
   const done = ledgerKeys(await loadLedger());
   const pages = await pageIndex();
   const seen = new Set<string>();

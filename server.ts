@@ -7,6 +7,8 @@ import {
   ALLOWED_HOSTS,
   HOST,
   PORT,
+  PUBLIC_PORT,
+  PUBLIC_URL,
   SCAN_CAP,
   BACKLOG_CHUNK,
   AGING_UNREAD_DAYS,
@@ -23,6 +25,7 @@ import { setCompassField } from "./writer";
 import { journal, logRun, readRunLog, lastUndoSession, recordUndo } from "./journal";
 import { pullRebase, commitAndPush } from "./git";
 import { appendFeedback, parseFeedback, loadThreads, reportAppProblem } from "./feedback";
+import { captureAllowed, captureKey, publicCaptureHandler, readAppCaptures, saveCapture, PUBLIC_BODY_MAX } from "./capture";
 
 function todayISO(): string {
   const d = new Date();
@@ -219,6 +222,21 @@ const routes: Record<string, (req: Request) => Promise<Response>> = {
     const { id } = await appendFeedback(fb);
     return Response.json({ ok: true, id });
   },
+
+  // Links from the share-sheet Shortcut and the bookmarklet; the processor on the Mac reads them back.
+  "POST /api/capture": async (req) => {
+    const body = await req.json().catch(() => null);
+    if (!captureAllowed(req, body, await captureKey()))
+      return Response.json({ error: "wrong or missing key", message: "Not saved: wrong or missing key" }, { status: 403 });
+    return saveCapture(body);
+  },
+
+  "GET /api/captures": async () => Response.json({ captures: await readAppCaptures() }),
+
+  // Only on the mesh: the bookmarklet setup page and the Shortcut generator read it here.
+  "GET /api/capture-key": async () => Response.json({ key: await captureKey(), publicUrl: PUBLIC_URL || null }),
+
+  "GET /capture": async () => new Response(Bun.file(`${import.meta.dir}/public/capture.html`)),
 
   "POST /api/commit": async (req) => {
     const { task, decisions } = (await req.json()) as { task: string; decisions: Decision[] };
@@ -417,3 +435,14 @@ const server = Bun.serve({
 });
 
 console.log(`reading-queue on http://${HOST}:${server.port} (vault: ${VAULT})`);
+
+if (PUBLIC_PORT) {
+  // Loopback only: Caddy terminates TLS and forwards. Never bind this beyond 127.0.0.1.
+  const pub = Bun.serve({
+    hostname: "127.0.0.1",
+    port: PUBLIC_PORT,
+    maxRequestBodySize: PUBLIC_BODY_MAX,
+    fetch: publicCaptureHandler({ key: () => captureKey(), page: `${import.meta.dir}/public/capture.html` }),
+  });
+  console.log(`capture-only listener on http://127.0.0.1:${pub.port} (public as ${PUBLIC_URL || "?"})`);
+}
